@@ -1,11 +1,12 @@
 # GPX Overlay
 
 GPX Overlay makes a video overlay from a GPS activity file. The overlay shows
-live activity statistics, a mini-map, and an elevation graph. Use it as a
+live activity statistics, a mini-map, and a profile graph. Use it as a
 transparent layer over cycling or running footage.
 
-The script reads GPX and FIT files. It writes an H.265/HEVC MP4. In transparent
-mode it also writes a ProRes 4444 MOV with an alpha channel.
+The script reads GPX and FIT files. It writes an H.264 MP4 by default. It can
+also write H.265/HEVC MP4, VP9 WebM, and ProRes 4444 MOV files. Use a
+transparent background to get an alpha channel.
 
 ## Examples
 
@@ -34,30 +35,45 @@ The activity data is synthetic.
 
 ## Features
 
-1. Elapsed time.
-2. Distance in kilometres.
-3. Pace in minutes per kilometre, or speed in kilometres per hour.
-4. Heart rate, if the file contains it.
+1. Elapsed time and optional moving time.
+2. Distance in kilometres or miles. Footpod data is used first when present,
+   with GPS as fallback.
+3. Pace in minutes per kilometre or mile, or speed in kilometres or miles per
+   hour. The FIT sport or GPX track type selects the default.
+4. Heart rate, if the file contains it. The colour range is automatic.
 5. Slope or gradient in percent, if the file contains elevation data.
-6. Average pace or average speed, with a slide or fade entrance.
-7. A mini-map of the full track. It shows the start point, a checkered finish
+6. Cadence, power, average power, and temperature, if the file contains them.
+   Cadence is off by default. Running hides power by default.
+7. Average pace or average speed, with a slide or fade entrance. The average
+   excludes stops.
+8. A mini-map of the full track. It shows the start point, a checkered finish
    marker, and a moving position dot.
-8. An elevation profile graph with the current position.
-9. Optional heart-rate colour scaling from white to red.
-10. A solid text outline for readability on any background.
-11. A transparent, green-screen, blue, black, or white canvas.
+9. A profile graph for elevation, speed, pace, or heart rate. The elevation
+   graph shows the current elevation gain; other graphs show final ascent and
+   descent as a stat.
+10. A split banner at each kilometre or mile, and a progress bar on any edge.
+11. A compare mode. Load a second activity and show the time delta at the same
+    distance.
+12. Layout presets for running and cycling, and 16:9, 9:16, and 1:1 canvases.
+13. A single-frame preview mode for fast layout checks.
+14. Optional heart-rate colour scaling from white to red.
+15. A solid text outline for readability on any background.
+16. A transparent, green-screen, blue, black, or white canvas.
 
 ## Requirements
 
 1. Python 3.9 or later.
 2. The Python packages `gpxpy`, `pillow`, `numpy`, and
    `opencv-python-headless`. Install `fitparse` to read FIT files.
-3. FFmpeg with `libx265`. Transparent mode also needs `prores_ks`.
+3. FFmpeg with `libx264`. H.265 needs `libx265`. WebM needs `libvpx-vp9`.
+   Transparent ProRes needs `prores_ks`.
 4. A bold TrueType font. The script tries DejaVu Sans Bold, Liberation Sans
    Bold, FreeSans Bold, Noto Sans Bold, and Arial Bold. If it finds no font, it
-   asks fontconfig for a bold sans-serif face.
+   asks fontconfig for a bold sans-serif face. Use `--font` to set a font file.
 
 ## Install
+
+Install the dependencies:
 
 ```bash
 pip install gpxpy pillow numpy opencv-python-headless
@@ -67,71 +83,133 @@ pip install fitparse
 Check that FFmpeg has the encoders:
 
 ```bash
-ffmpeg -hide_banner -encoders | grep -E 'libx265|prores_ks'
+ffmpeg -hide_banner -encoders | grep -E 'libx264|libx265|libvpx-vp9|prores_ks'
 ```
 
 ## Usage
 
 ```bash
-python gpx-overlay.py activity.gpx
-python gpx-overlay.py activity.fit --stat-mode speed
-python gpx-overlay.py ride.gpx --background greenscreen --output ride_overlay.mp4
+python gpx_overlay.py activity.gpx
+python gpx_overlay.py activity.fit --stat-mode speed
+python gpx_overlay.py ride.gpx --background greenscreen --output ride_overlay.mp4
+python gpx_overlay.py ride.gpx --preview 300 --preview-out frame.png
+```
+
+You can also run it as a module:
+
+```bash
+python -m gpx_overlay activity.gpx
+```
+
+The file name is importable. Other Python scripts can use the functions:
+
+```python
+from gpx_overlay import parse_gpx
+
+data, coords, has_ele = parse_gpx("activity.gpx")
 ```
 
 The default output name is the input name with an `.mp4` ending. For example,
-`ride.gpx` becomes `ride.mp4`.
+`ride.gpx` becomes `ride.mp4`. Use `--codec webm` to get a `.webm` file.
 
-The default background is `transparent`. In this mode the script writes two
-files:
+The default background is `transparent`. In this mode the script uses H.265
+because H.264 cannot store alpha. It writes two files:
 
 1. `activity.mp4` with H.265 and an alpha channel, if FFmpeg supports it.
 2. `activity_transparent.mov` with ProRes 4444 and an alpha channel.
 
-### Demo files
+Use `--codec webm` for a smaller transparent file for web players. Use
+`--codec h264` with an opaque background for the best compatibility.
 
-The `examples/` directory contains a synthetic GPX file and a synthetic FIT
-file. Use them to test the script:
+### Common examples
 
 ```bash
-python gpx-overlay.py examples/demo.gpx
-python gpx-overlay.py examples/demo.fit --stat-mode speed
+# Running layout, imperial units, split banners, and moving time
+python gpx_overlay.py run.gpx --preset running --units imperial --moving-time
+
+# Cycling layout with speed, power, and average power
+python gpx_overlay.py ride.fit --preset cycling
+
+# Force GPS or footpod data
+python gpx_overlay.py ride.fit --source gps
+python gpx_overlay.py ride.fit --source footpod
+
+# Vertical video, heart-rate graph, and a compare file
+python gpx_overlay.py ride.gpx --aspect 9:16 --graph hr --compare last_ride.gpx
+
+# Fast layout check without a full render
+python gpx_overlay.py ride.gpx --preview 120 --preview-out layout.png
 ```
 
-The data is synthetic. It does not come from a real activity.
+### Demo files
+
+The `examples/` directory contains two synthetic demo files and one real FIT
+file. Use the synthetic files to test the script:
+
+```bash
+python gpx_overlay.py examples/demo.gpx --clip-length 10
+python gpx_overlay.py examples/demo.fit --stat-mode speed
+```
+
+The data in `demo.gpx` and `demo.fit` is synthetic. It does not come from a
+real activity.
+
+The file `examples/2026-09-12-dagersheim-waldlauf.fit` is a real 10 km run.
+The automatic tests use it to check elevation totals, footpod distance, power,
+and data source handling.
 
 ## Options
 
 | Option | Default | Description |
 | --- | --- | --- |
 | `FILE` | required | GPX or FIT input file. |
-| `--output PATH` | input name with `.mp4` | Output path. |
-| `--distance-source {gps,footpod}` | `gps` | Distance source for FIT files. |
-| `--pace-source {gps,footpod}` | `gps` | Pace or speed source for FIT files. |
-| `--stat-mode {pace,speed}` | `pace` | Show pace (min/km) or speed (km/h). |
-| `--width PX` | `1920` | Video width. |
-| `--height PX` | `1080` | Video height. |
+| `--output PATH` | input name with codec ending | Output path. |
+| `--codec {h264,hevc,webm}` | `h264` | Video codec. Transparent mode uses `hevc` when the codec is not set. |
+| `--preset {general,running,cycling}` | `general` | Defaults for the activity type. |
+| `--aspect {16:9,9:16,1:1}` | `16:9` | Canvas preset when width and height are not set. Text scales with the canvas. |
+| `--width PX` | from aspect | Video width. |
+| `--height PX` | from aspect | Video height. |
 | `--fps N` | `30` | Frames per second. |
-| `--duration SECONDS` | from the file | Override the total duration. |
+| `--clip-length SECONDS` | full activity | Render only the first N seconds of the output video. |
 | `--speed FACTOR` | `1.0` | Playback speed. `2.0` halves the video duration. |
+| `--preview TIME` | off | Write one PNG frame at this activity time. |
+| `--preview-out PATH` | input name with `_preview.png` | Preview PNG path. |
+| `--source {auto,footpod,gps}` | `auto` | Data source for distance, pace, and speed. Auto uses footpod data when present, then GPS. |
+| `--stat-mode {pace,speed}` | preset or sport | Show pace or speed. |
+| `--units {metric,imperial}` | `metric` | Units for text and graph. |
 | `--bg-alpha N` | `160` | Opacity of the statistic panel, from 0 to 255. |
 | `--position CORNER` | `top-left` | Corner for the statistic panel. |
+| `--pace-position CORNER` | `top-right` | Corner for the pace and average pace block. |
 | `--map-position CORNER` | `bottom-right` | Corner for the mini-map. |
-| `--map-size PX` | `320` | Side length of the mini-map. |
+| `--map-size PX` | scaled from canvas | Side length of the mini-map. |
 | `--no-map` | off | Hide the mini-map. |
 | `--no-avg-pace` | off | Hide the average pace or average speed. |
 | `--avg-pace-transition {slide,fade}` | `slide` | Entrance effect for the average value. |
 | `--no-slope` | off | Hide the slope, even if elevation data is present. |
-| `--ele-graph`, `--no-ele-graph` | enabled | Show or hide the elevation graph. |
-| `--graph-position CORNER` | `bottom-left` | Corner for the elevation graph. |
-| `--graph-width PX` | `480` | Elevation graph width. |
-| `--graph-height PX` | `160` | Elevation graph height. |
+| `--graph {elevation,speed,pace,hr}` | `elevation` | Profile graph metric. |
+| `--no-graph` | off | Hide the profile graph. |
+| `--graph-position CORNER` | `bottom-left` | Corner for the profile graph. |
+| `--graph-width PX` | scaled from canvas | Graph width. |
+| `--graph-height PX` | scaled from canvas | Graph height. |
+| `--elevation-stats`, `--no-elevation-stats` | enabled | Show elevation gain. The elevation graph shows the current gain; other graphs show final ascent and descent as an ELEV stat. |
 | `--text-color R,G,B` | white | Statistic text colour. The default is black on a white background. |
-| `--font-size PX` | `52` | Base font size. |
-| `--outline-width PX` | `2` | Text outline thickness. |
+| `--accent-color R,G,B` | `252,82,2` | Accent colour for the track, playhead, banner, and progress bar. |
+| `--font PATH` | auto | TrueType font file. |
+| `--font-size PX` | scaled from canvas | Base font size. |
+| `--outline-width PX` | scaled from canvas | Text outline thickness. |
 | `--background MODE` | `transparent` | Canvas background. The aliases are `--back` and `--bg`. |
-| `--min-hr BPM` | `100` | Lowest heart rate for colour scaling. |
-| `--max-hr BPM` | `191` | Highest heart rate for colour scaling. |
-| `--hr-color`, `--no-hr-color` | disabled | Colour the heart rate from white to red by intensity. |
+| `--min-hr BPM` | automatic | Lowest heart rate for colour scaling. |
+| `--max-hr BPM` | automatic | Highest heart rate for colour scaling. |
+| `--hr-color`, `--no-hr-color` | preset | Colour the heart rate from white to red by intensity. |
+| `--cadence`, `--no-cadence` | off | Show cadence if the file contains it. |
+| `--power`, `--no-power` | preset | Show current power if the file contains it. Running hides it by default. |
+| `--avg-power`, `--no-avg-power` | preset | Show average power if the file contains it. The cycling preset enables it. |
+| `--temperature`, `--no-temperature` | off | Show temperature if the file contains it. |
+| `--moving-time`, `--no-moving-time` | off | Show moving time as a stat. The average always excludes stops. |
+| `--splits`, `--no-splits` | enabled | Show a banner at each kilometre or mile. |
+| `--progress-bar`, `--no-progress-bar` | enabled | Show a progress bar. |
+| `--progress-position {top,bottom,left,right}` | `top` | Edge for the progress bar. |
+| `--compare PATH` | off | Second activity for a time delta at the same distance. |
 
 Corner values are `top-left`, `top-right`, `bottom-left`, and `bottom-right`.
 
@@ -139,18 +217,18 @@ Corner values are `top-left`, `top-right`, `bottom-left`, and `bottom-right`.
 
 | Mode | Output |
 | --- | --- |
-| `transparent` | HEVC MP4 with alpha, and ProRes 4444 MOV with alpha. |
-| `greenscreen` | Opaque H.265 MP4 with pure green `(0,255,0)`. |
-| `blue` | Opaque H.265 MP4 with a solid blue background. |
-| `black` | Opaque H.265 MP4 with a black background. |
-| `white` | Opaque H.265 MP4 with a white background. The text becomes black. |
+| `transparent` | H.265 MP4 with alpha and ProRes 4444 MOV with alpha. With `--codec webm`, a VP9 WebM with alpha. |
+| `greenscreen` | Opaque video with pure green `(0,255,0)`. |
+| `blue` | Opaque video with a solid blue background. |
+| `black` | Opaque video with a black background. |
+| `white` | Opaque video with a white background. The text becomes black. |
 
 ## Combine with source footage
 
 ```bash
 ffmpeg -i source_video.mp4 -i overlay.mp4 \
        -filter_complex "[0:v][1:v]overlay=0:0" \
-       -c:v libx265 -crf 18 final_output.mp4
+       -c:v libx264 -crf 18 final_output.mp4
 ```
 
 For an alpha channel, use the ProRes file as the second input:
@@ -169,8 +247,23 @@ Run the automatic tests:
 python -m unittest discover -s tests -v
 ```
 
-The GitHub Actions workflow runs these tests and a smoke test on the demo
-files for every pull request.
+The tests include a reference-frame check. To make a new reference image after
+an intended visual change, run:
+
+```bash
+python - <<'PY'
+import sys
+sys.path.insert(0, "tests")
+from test_gpx_overlay import build_reference_frame, REFERENCE_FRAME
+from PIL import Image
+import numpy as np
+frame, _ = build_reference_frame()
+Image.fromarray(np.asarray(frame)).save(REFERENCE_FRAME)
+PY
+```
+
+The GitHub Actions workflow runs these tests on Python 3.9 to 3.13 and a smoke
+test on the demo files for every pull request.
 
 ## License
 

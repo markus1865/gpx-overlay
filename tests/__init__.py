@@ -1,1 +1,1 @@
-"""Tests for gpx-overlay."""
+"""Tests for GPX Overlay."""

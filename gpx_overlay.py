@@ -77,7 +77,8 @@ Options:
     --text-color     Stat text colour as R,G,B
     --font-size      Base font size (px)
     --outline-width  Text outline thickness (px)
-    --background     {transparent,greenscreen,black,white,blue}
+    --background     {transparent,greenscreen,green,grey,gray,
+                      black,white,blue}
 
 Corner choices: top-left | top-right | bottom-left | bottom-right
 
@@ -1906,6 +1907,9 @@ class FrameRenderer:
         canvas_color = {
             "transparent": (0, 0, 0, 0),
             "greenscreen": (0, 255, 0, 255),
+            "green": (0, 255, 0, 255),
+            "grey": (128, 128, 128, 255),
+            "gray": (128, 128, 128, 255),
             "black": (0, 0, 0, 255),
             "blue": (0, 0, 255, 255),
             "white": (255, 255, 255, 255),
@@ -1995,7 +1999,8 @@ def _pipe_command(ffmpeg, codec, background, W, H, fps, target_path):
             "-c:v", "prores_ks", "-profile:v", "4444",
             "-pix_fmt", "yuva444p10le", target_path,
         ]
-    pix = "yuv444p" if background == "greenscreen" else "yuv420p"
+    pix = ("yuv444p" if background in ("greenscreen", "green")
+           else "yuv420p")
     return base + [
         "-c:v", "libx265", "-crf", "18", "-preset", "fast",
         "-pix_fmt", pix, target_path,
@@ -2241,7 +2246,8 @@ def build_parser():
     ap.add_argument("--font-size", type=int, default=None)
     ap.add_argument("--outline-width", type=int, default=None)
     ap.add_argument("--background", "--back", "--bg", default="transparent",
-                    choices=["transparent", "greenscreen", "black", "white", "blue"],
+                    choices=["transparent", "greenscreen", "green", "grey",
+                             "gray", "black", "white", "blue"],
                     help="canvas background (default: transparent)")
     ap.add_argument("--min-hr", type=int, default=None,
                     help="min heart rate for HR colour scaling (default: auto)")

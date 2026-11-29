@@ -22,12 +22,13 @@ after an intended visual change. The command is in [README.md](README.md).
 
 ## Run the demo files
 
-The `examples/` directory contains a synthetic GPX file and a synthetic FIT
-file. Run both files after your change:
+The `examples/` directory contains a synthetic GPX file, a synthetic FIT file,
+and a synthetic TCX file. Run all three files after your change:
 
 ```bash
 python gpx_overlay.py examples/demo.gpx --output /tmp/demo-gpx.mp4 --clip-length 10
 python gpx_overlay.py examples/demo.fit --output /tmp/demo-fit.mp4 --stat-mode speed
+python gpx_overlay.py examples/demo.tcx --output /tmp/demo-tcx.mp4 --preset cycling
 ```
 
 Render one preview frame to check the layout:
@@ -46,7 +47,7 @@ elevation totals, footpod distance, power, and data source handling.
 
 1. Fork the repository and create a branch.
 2. Make your change.
-3. Run the automatic tests, the two demo commands, and the preview command.
+3. Run the automatic tests, the three demo commands, and the preview command.
 4. Fill in the pull request template. Say which tests you ran and the result.
 5. Wait for the `Automatic tests` and `Smoke test` checks. Both must pass
    before merge.

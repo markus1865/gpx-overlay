@@ -87,6 +87,15 @@ jobs:
             --width 320 --height 180 --fps 5 --clip-length 2
           test -s "$RUNNER_TEMP/demo-fit.mp4"
 
+      - name: Run the TCX demo
+        run: |
+          python gpx_overlay.py examples/demo.tcx \
+            --output "$RUNNER_TEMP/demo-tcx.mp4" \
+            --preset cycling \
+            --background black \
+            --width 320 --height 180 --fps 5 --clip-length 2
+          test -s "$RUNNER_TEMP/demo-tcx.mp4"
+
       - name: Run the WebM demo
         run: |
           python gpx_overlay.py examples/demo.fit \

@@ -4,8 +4,8 @@ GPX Overlay makes a video overlay from a GPS activity file. The overlay shows
 live activity statistics, a mini-map, and a profile graph. Use it as a
 transparent layer over cycling or running footage.
 
-The script reads GPX and FIT files. It writes an H.264 MP4 by default. It can
-also write H.265/HEVC MP4, VP9 WebM, and ProRes 4444 MOV files. Use a
+The script reads GPX, FIT, and TCX files. It writes an H.264 MP4 by default. It
+can also write H.265/HEVC MP4, VP9 WebM, and ProRes 4444 MOV files. Use a
 transparent background to get an alpha channel.
 
 ## Examples
@@ -39,7 +39,7 @@ The activity data is synthetic.
 2. Distance in kilometres or miles. Footpod data is used first when present,
    with GPS as fallback.
 3. Pace in minutes per kilometre or mile, or speed in kilometres or miles per
-   hour. The FIT sport or GPX track type selects the default.
+   hour. The FIT, GPX, or TCX sport selects the default.
 4. Heart rate, if the file contains it. The colour range is automatic.
 5. Slope or gradient in percent, if the file contains elevation data.
 6. Cadence, power, average power, and temperature, if the file contains them.
@@ -64,7 +64,8 @@ The activity data is synthetic.
 
 1. Python 3.9 or later.
 2. The Python packages `gpxpy`, `pillow`, `numpy`, and
-   `opencv-python-headless`. Install `fitparse` to read FIT files.
+   `opencv-python-headless`. Install `fitparse` to read FIT files. TCX files
+   need no extra package.
 3. FFmpeg with `libx264`. H.265 needs `libx265`. WebM needs `libvpx-vp9`.
    Transparent ProRes needs `prores_ks`.
 4. A bold TrueType font. The script tries DejaVu Sans Bold, Liberation Sans
@@ -91,6 +92,7 @@ ffmpeg -hide_banner -encoders | grep -E 'libx264|libx265|libvpx-vp9|prores_ks'
 ```bash
 python gpx_overlay.py activity.gpx
 python gpx_overlay.py activity.fit --stat-mode speed
+python gpx_overlay.py training.tcx --preset cycling
 python gpx_overlay.py ride.gpx --background greenscreen --output ride_overlay.mp4
 python gpx_overlay.py ride.gpx --preview 300 --preview-out frame.png
 ```
@@ -101,7 +103,8 @@ You can also run it as a module:
 python -m gpx_overlay activity.gpx
 ```
 
-The file name is importable. Other Python scripts can use the functions:
+The file name is importable. Other Python scripts can use the functions.
+`parse_gpx` reads all three formats:
 
 ```python
 from gpx_overlay import parse_gpx
@@ -143,16 +146,18 @@ python gpx_overlay.py ride.gpx --preview 120 --preview-out layout.png
 
 ### Demo files
 
-The `examples/` directory contains two synthetic demo files and one real FIT
-file. Use the synthetic files to test the script:
+The `examples/` directory contains three synthetic demo files and one real FIT
+file. The GPX, FIT, and TCX files contain the same synthetic ride. Use them to
+test the script:
 
 ```bash
 python gpx_overlay.py examples/demo.gpx --clip-length 10
 python gpx_overlay.py examples/demo.fit --stat-mode speed
+python gpx_overlay.py examples/demo.tcx --preset cycling
 ```
 
-The data in `demo.gpx` and `demo.fit` is synthetic. It does not come from a
-real activity.
+The data in `demo.gpx`, `demo.fit`, and `demo.tcx` is synthetic. It does not
+come from a real activity.
 
 The file `examples/2026-09-12-dagersheim-waldlauf.fit` is a real 10 km run.
 The automatic tests use it to check elevation totals, footpod distance, power,
@@ -162,7 +167,7 @@ and data source handling.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `FILE` | required | GPX or FIT input file. |
+| `FILE` | required | GPX, FIT, or TCX input file. |
 | `--output PATH` | input name with codec ending | Output path. |
 | `--codec {h264,hevc,webm}` | `h264` | Video codec. Transparent mode uses `hevc` when the codec is not set. |
 | `--preset {general,running,cycling}` | `general` | Defaults for the activity type. |

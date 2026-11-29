@@ -2,10 +2,10 @@
 """
 GPX Overlay Video Generator
 ---------------------------
-Makes a video overlay from a GPX or FIT activity file. The overlay shows
+Makes a video overlay from a GPX, FIT, or TCX activity file. The overlay shows
 live activity statistics, a mini-map, and a profile graph.
 
-The script reads GPX and FIT files. It writes an H.264 MP4 by default. It can
+The script reads GPX, FIT, and TCX files. It writes an H.264 MP4 by default. It can
 also write H.265/HEVC MP4, VP9 WebM, and ProRes 4444 MOV files. Use a
 transparent background to get an alpha channel.
 
@@ -19,6 +19,7 @@ prores_ks.
 Usage:
     python gpx_overlay.py your_activity.gpx [options]
     python gpx_overlay.py your_activity.fit [options]
+    python gpx_overlay.py your_activity.tcx [options]
     python gpx_overlay.py ride.gpx --stat-mode speed
 
 The output file name is the input file name with a .mp4 ending
@@ -27,7 +28,7 @@ The output file name is the input file name with a .mp4 ending
 Use --preview to write one PNG frame. This is the fast way to tune the layout.
 
 Options:
-    FILE             Path to the GPX or FIT file (required)
+    FILE             Path to the GPX, FIT, or TCX file (required)
     --output         Output filename (default: input name with codec ending)
     --codec          {h264,hevc,webm} Video codec (default: h264; hevc for alpha)
     --preset         {general,running,cycling} Defaults for the activity type
@@ -97,11 +98,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from collections import OrderedDict
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 try:
     import gpxpy
@@ -315,7 +318,7 @@ def fmt_delta(seconds) -> str:
 
 
 # ============================================================
-# GPX and FIT parsing
+# GPX, FIT, and TCX parsing
 # ============================================================
 
 def haversine(lat1, lon1, lat2, lon2):
@@ -384,6 +387,61 @@ def _fit_field_value(record, *field_names):
     return None
 
 
+def _tcx_child(elem, name):
+    for child in elem:
+        if _local_tag(child) == name:
+            return child
+    return None
+
+
+def _tcx_text(elem, name):
+    child = _tcx_child(elem, name)
+    if child is None or child.text is None:
+        return None
+    text = child.text.strip()
+    return text or None
+
+
+def _tcx_number(elem, name, cast):
+    return _parse_number(_tcx_text(elem, name), cast)
+
+
+def _tcx_time(text):
+    if not text:
+        return None
+    value = text.strip()
+    if value.endswith("Z"):
+        value = value[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _tcx_extension_values(tp) -> dict:
+    """Read speed, power, cadence, and temperature from TCX extensions."""
+    values = {
+        "speed_mps": None,
+        "power": None,
+        "cadence": None,
+        "temperature": None,
+    }
+    for elem in tp.iter():
+        tag = _local_tag(elem).lower()
+        text = (elem.text or "").strip()
+        if not text:
+            continue
+        if tag == "speed" and values["speed_mps"] is None:
+            values["speed_mps"] = _parse_number(text, float)
+        elif tag in ("watts", "power") and values["power"] is None:
+            values["power"] = _parse_number(text, int)
+        elif tag in ("runcadence", "cadence") and values["cadence"] is None:
+            values["cadence"] = _parse_number(text, int)
+        elif tag in ("temp", "temperature") and values["temperature"] is None:
+            values["temperature"] = _parse_number(text, float)
+    return values
+
+
 def parse_fit(path: str, source: str = "auto"):
     if fitparse is None:
         sys.exit("❌  Missing dependency: pip install fitparse")
@@ -444,8 +502,89 @@ def parse_fit(path: str, source: str = "auto"):
     return result, coords, has_ele
 
 
+def parse_tcx(path: str, source: str = "auto"):
+    """Read a TCX file.
+
+    Read Garmin Training Center XML files, including activity and course
+    files. Trackpoint DistanceMeters is cumulative. A decrease starts a new
+    lap or activity, so the parser adds the previous total.
+    """
+    try:
+        tree = ET.parse(path)
+    except OSError as exc:
+        sys.exit(f"❌  Cannot read {path}: {exc}")
+    except ET.ParseError as exc:
+        sys.exit(f"❌  Cannot parse TCX file {path}: {exc}")
+
+    root = tree.getroot()
+
+    sport = None
+    for activity in root.iter():
+        if _local_tag(activity) != "Activity":
+            continue
+        value = (activity.get("Sport") or "").strip().lower()
+        if value:
+            sport = value
+            break
+    if sport in ("biking", "bike", "cycle"):
+        sport = "cycling"
+
+    raw = []
+    distance_offset = 0.0
+    last_distance = None
+    for tp in root.iter():
+        if _local_tag(tp) != "Trackpoint":
+            continue
+        time = _tcx_time(_tcx_text(tp, "Time"))
+        if time is None:
+            continue
+
+        position = _tcx_child(tp, "Position")
+        lat = lon = None
+        if position is not None:
+            lat = _tcx_number(position, "LatitudeDegrees", float)
+            lon = _tcx_number(position, "LongitudeDegrees", float)
+
+        hr_elem = _tcx_child(tp, "HeartRateBpm")
+        hr = (_tcx_number(hr_elem, "Value", int)
+              if hr_elem is not None else None)
+
+        ext = _tcx_extension_values(tp)
+        cadence = _tcx_number(tp, "Cadence", int)
+        if cadence is None:
+            cadence = ext["cadence"]
+
+        distance = _tcx_number(tp, "DistanceMeters", float)
+        if distance is not None:
+            if last_distance is not None and distance < last_distance - 1.0:
+                distance_offset += last_distance
+            last_distance = distance
+            distance += distance_offset
+
+        raw.append({
+            "time": time,
+            "lat": lat,
+            "lon": lon,
+            "ele": _tcx_number(tp, "AltitudeMeters", float),
+            "hr": hr,
+            "cadence": cadence,
+            "power": ext["power"],
+            "temperature": ext["temperature"],
+            "distance_m": distance,
+            "speed_mps": ext["speed_mps"],
+        })
+
+    if len(raw) < 2:
+        sys.exit("❌  TCX file has fewer than 2 timed track points.")
+
+    result, coords, has_ele = _process_raw_track(raw, source=source)
+    if sport:
+        result[-1]["sport"] = sport
+    return result, coords, has_ele
+
+
 def parse_gpx(path: str, source: str = "auto"):
-    """Read a GPX or FIT file.
+    """Read a GPX, FIT, or TCX file.
 
     The source argument is "auto", "footpod", or "gps". Auto uses footpod
     data when present, then GPS. A forced source exits if its data is
@@ -460,8 +599,11 @@ def parse_gpx(path: str, source: str = "auto"):
         has_ele True if the file has elevation data.
     """
     path_obj = Path(path)
-    if path_obj.suffix.lower() == ".fit":
+    suffix = path_obj.suffix.lower()
+    if suffix == ".fit":
         return parse_fit(path, source=source)
+    if suffix == ".tcx":
+        return parse_tcx(path, source=source)
 
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -2176,7 +2318,7 @@ def build_parser():
     ap.add_argument("--version", action="version",
                     version=f"%(prog)s {__version__}")
     ap.add_argument("input", metavar="FILE",
-                    help="GPX or FIT file (extracts stats + route)")
+                    help="GPX, FIT, or TCX file (extracts stats + route)")
     ap.add_argument("--output", default=None,
                     help="output filename (default: input name with codec ending)")
     ap.add_argument("--codec", default=None, choices=["h264", "hevc", "webm"],

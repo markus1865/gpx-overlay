@@ -16,6 +16,7 @@ import gpx_overlay as g
 
 DEMO_GPX = ROOT / "examples" / "demo.gpx"
 DEMO_FIT = ROOT / "examples" / "demo.fit"
+DEMO_TCX = ROOT / "examples" / "demo.tcx"
 REAL_FIT = ROOT / "examples" / "2026-09-12-dagersheim-waldlauf.fit"
 REFERENCE_FRAME = ROOT / "tests" / "reference_frame.png"
 
@@ -258,6 +259,9 @@ class DemoFileTests(unittest.TestCase):
         cls.fit_data, cls.fit_coords, cls.fit_has_ele = g.parse_gpx(
             str(DEMO_FIT)
         )
+        cls.tcx_data, cls.tcx_coords, cls.tcx_has_ele = g.parse_gpx(
+            str(DEMO_TCX)
+        )
 
     def test_gpx_demo(self):
         self.assertEqual(len(self.gpx_data), 121)
@@ -283,12 +287,31 @@ class DemoFileTests(unittest.TestCase):
         self.assertEqual(self.fit_data[-1]["sport"], "cycling")
         self.assertEqual(self.fit_data[-1]["data_source"], "footpod")
 
+    def test_tcx_demo(self):
+        self.assertEqual(len(self.tcx_data), 121)
+        self.assertEqual(len(self.tcx_coords), 121)
+        self.assertTrue(self.tcx_has_ele)
+        self.assertEqual(self.tcx_data[0]["elapsed_s"], 0.0)
+        self.assertAlmostEqual(self.tcx_data[-1]["elapsed_s"], 600.0)
+        self.assertAlmostEqual(self.tcx_data[-1]["distance_km"], 4.38, delta=0.05)
+        self.assertIsNotNone(self.tcx_data[0]["hr"])
+        self.assertIsNotNone(self.tcx_data[-1]["slope_pct"])
+        self.assertEqual(self.tcx_data[-1]["sport"], "cycling")
+        self.assertEqual(self.tcx_data[-1]["data_source"], "footpod")
+
     def test_demo_files_agree(self):
         self.assertEqual(len(self.gpx_data), len(self.fit_data))
-        for gpx_point, fit_point in zip(self.gpx_data, self.fit_data):
+        self.assertEqual(len(self.gpx_data), len(self.tcx_data))
+        for gpx_point, fit_point, tcx_point in zip(
+            self.gpx_data, self.fit_data, self.tcx_data
+        ):
             self.assertAlmostEqual(gpx_point["elapsed_s"], fit_point["elapsed_s"])
+            self.assertAlmostEqual(gpx_point["elapsed_s"], tcx_point["elapsed_s"])
             self.assertAlmostEqual(
                 gpx_point["distance_km"], fit_point["distance_km"], delta=0.01
+            )
+            self.assertAlmostEqual(
+                gpx_point["distance_km"], tcx_point["distance_km"], delta=0.01
             )
 
     def test_track_totals(self):
@@ -607,6 +630,196 @@ class ParsingEdgeCaseTests(unittest.TestCase):
     def test_malformed_gpx(self):
         with tempfile.NamedTemporaryFile("w", suffix=".gpx", delete=False) as f:
             f.write("<gpx><this is not valid")
+            path = f.name
+        try:
+            with self.assertRaises(SystemExit):
+                g.parse_gpx(path)
+        finally:
+            Path(path).unlink(missing_ok=True)
+
+    def test_tcx_activity(self):
+        content = """<?xml version="1.0" encoding="UTF-8"?>
+<TrainingCenterDatabase
+    xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"
+    xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2">
+  <Activities>
+    <Activity Sport="Biking">
+      <Id>2026-01-01T09:00:00Z</Id>
+      <Lap StartTime="2026-01-01T09:00:00Z">
+        <TotalTimeSeconds>20</TotalTimeSeconds>
+        <DistanceMeters>10</DistanceMeters>
+        <Track>
+          <Trackpoint>
+            <Time>2026-01-01T09:00:00Z</Time>
+            <Position>
+              <LatitudeDegrees>48.0000</LatitudeDegrees>
+              <LongitudeDegrees>11.0</LongitudeDegrees>
+            </Position>
+            <AltitudeMeters>500</AltitudeMeters>
+            <DistanceMeters>0</DistanceMeters>
+            <HeartRateBpm><Value>140</Value></HeartRateBpm>
+            <Cadence>85</Cadence>
+            <Extensions><ns3:TPX>
+              <ns3:Speed>1.0</ns3:Speed>
+              <ns3:Watts>250</ns3:Watts>
+              <ns3:Temp>21.5</ns3:Temp>
+            </ns3:TPX></Extensions>
+          </Trackpoint>
+          <Trackpoint>
+            <Time>2026-01-01T09:00:10Z</Time>
+            <Position>
+              <LatitudeDegrees>48.0001</LatitudeDegrees>
+              <LongitudeDegrees>11.0</LongitudeDegrees>
+            </Position>
+            <AltitudeMeters>505</AltitudeMeters>
+            <DistanceMeters>10</DistanceMeters>
+            <HeartRateBpm><Value>141</Value></HeartRateBpm>
+            <Cadence>86</Cadence>
+            <Extensions><ns3:TPX>
+              <ns3:Speed>1.0</ns3:Speed>
+              <ns3:Watts>250</ns3:Watts>
+              <ns3:Temp>21.5</ns3:Temp>
+            </ns3:TPX></Extensions>
+          </Trackpoint>
+        </Track>
+      </Lap>
+    </Activity>
+  </Activities>
+</TrainingCenterDatabase>
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".tcx", delete=False) as f:
+            f.write(content)
+            path = f.name
+        try:
+            data, coords, has_ele = g.parse_gpx(path)
+        finally:
+            Path(path).unlink(missing_ok=True)
+
+        self.assertEqual(len(data), 2)
+        self.assertEqual(len(coords), 2)
+        self.assertTrue(has_ele)
+        self.assertEqual(data[-1]["sport"], "cycling")
+        self.assertEqual(data[-1]["data_source"], "footpod")
+        self.assertAlmostEqual(data[-1]["elapsed_s"], 10.0)
+        self.assertAlmostEqual(data[-1]["distance_km"], 0.01)
+        self.assertEqual(data[-1]["hr"], 141)
+        self.assertEqual(data[-1]["cadence"], 86)
+        self.assertEqual(data[-1]["power"], 250)
+        self.assertAlmostEqual(data[-1]["temperature"], 21.5)
+        self.assertAlmostEqual(data[-1]["ele_m"], 502.5)
+
+    def test_tcx_lap_distance_reset(self):
+        content = """<?xml version="1.0" encoding="UTF-8"?>
+<TrainingCenterDatabase
+    xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"
+    xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2">
+  <Activities>
+    <Activity Sport="Running">
+      <Lap>
+        <Track>
+          <Trackpoint>
+            <Time>2026-01-01T09:00:00Z</Time>
+            <DistanceMeters>0</DistanceMeters>
+            <Extensions><ns3:TPX>
+              <ns3:RunCadence>90</ns3:RunCadence>
+            </ns3:TPX></Extensions>
+          </Trackpoint>
+          <Trackpoint>
+            <Time>2026-01-01T09:00:10Z</Time>
+            <DistanceMeters>10</DistanceMeters>
+          </Trackpoint>
+        </Track>
+      </Lap>
+      <Lap>
+        <Track>
+          <Trackpoint>
+            <Time>2026-01-01T09:00:20Z</Time>
+            <DistanceMeters>0</DistanceMeters>
+          </Trackpoint>
+          <Trackpoint>
+            <Time>2026-01-01T09:00:30Z</Time>
+            <DistanceMeters>10</DistanceMeters>
+          </Trackpoint>
+        </Track>
+      </Lap>
+    </Activity>
+  </Activities>
+</TrainingCenterDatabase>
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".tcx", delete=False) as f:
+            f.write(content)
+            path = f.name
+        try:
+            data, _, _ = g.parse_gpx(path)
+        finally:
+            Path(path).unlink(missing_ok=True)
+
+        self.assertEqual(len(data), 4)
+        self.assertEqual(data[-1]["sport"], "running")
+        self.assertAlmostEqual(data[-1]["distance_km"], 0.02)
+        self.assertAlmostEqual(data[-1]["elapsed_s"], 30.0)
+        self.assertEqual(data[0]["cadence"], 90)
+
+    def test_tcx_without_activity_sport(self):
+        content = """<?xml version="1.0" encoding="UTF-8"?>
+<TrainingCenterDatabase
+    xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+  <Courses><Course><Track>
+    <Trackpoint>
+      <Time>2026-01-01T09:00:00Z</Time>
+      <Position>
+        <LatitudeDegrees>48.0</LatitudeDegrees>
+        <LongitudeDegrees>11.0</LongitudeDegrees>
+      </Position>
+    </Trackpoint>
+    <Trackpoint>
+      <Time>2026-01-01T09:00:10Z</Time>
+      <Position>
+        <LatitudeDegrees>48.0001</LatitudeDegrees>
+        <LongitudeDegrees>11.0</LongitudeDegrees>
+      </Position>
+    </Trackpoint>
+  </Track></Course></Courses>
+</TrainingCenterDatabase>
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".tcx", delete=False) as f:
+            f.write(content)
+            path = f.name
+        try:
+            data, coords, has_ele = g.parse_gpx(path)
+        finally:
+            Path(path).unlink(missing_ok=True)
+
+        self.assertEqual(len(data), 2)
+        self.assertEqual(len(coords), 2)
+        self.assertFalse(has_ele)
+        self.assertIsNone(data[-1].get("sport"))
+        self.assertEqual(data[-1]["data_source"], "gps")
+
+    def test_malformed_tcx(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".tcx", delete=False) as f:
+            f.write("<TrainingCenterDatabase><this is not valid")
+            path = f.name
+        try:
+            with self.assertRaises(SystemExit):
+                g.parse_gpx(path)
+        finally:
+            Path(path).unlink(missing_ok=True)
+
+    def test_tcx_too_few_points(self):
+        content = """<?xml version="1.0" encoding="UTF-8"?>
+<TrainingCenterDatabase
+    xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+  <Activities><Activity Sport="Running"><Lap><Track>
+    <Trackpoint>
+      <Time>2026-01-01T09:00:00Z</Time>
+      <DistanceMeters>0</DistanceMeters>
+    </Trackpoint>
+  </Track></Lap></Activity></Activities>
+</TrainingCenterDatabase>
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".tcx", delete=False) as f:
+            f.write(content)
             path = f.name
         try:
             with self.assertRaises(SystemExit):

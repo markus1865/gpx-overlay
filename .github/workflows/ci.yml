@@ -121,3 +121,14 @@ jobs:
             --preview-out "$RUNNER_TEMP/demo-preview.png" \
             --width 640 --height 360
           test -s "$RUNNER_TEMP/demo-preview.png"
+
+  test:
+    name: test
+    needs: [tests, smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the result
+        run: |
+          test "${{ needs.tests.result }}" = "success"
+          test "${{ needs.smoke.result }}" = "success"

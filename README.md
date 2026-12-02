@@ -1,5 +1,7 @@
 # GPX Overlay
 
+[![CI](https://github.com/markus1865/gpx-overlay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/markus1865/gpx-overlay/actions/workflows/ci.yml)
+
 GPX Overlay makes a video overlay from a GPS activity file. The overlay shows
 live activity statistics, a mini-map, and a profile graph. Use it as a
 transparent layer over cycling or running footage.
@@ -268,7 +270,15 @@ PY
 ```
 
 The GitHub Actions workflow runs these tests on Python 3.9 to 3.13 and a smoke
-test on the demo files for every pull request.
+test on the demo files for every push and pull request. The workflow job `test`
+collects both results. The `test` check must pass before a merge.
+
+## Contributing
+
+1. Read [CONTRIBUTING.md](CONTRIBUTING.md).
+2. Open a pull request against `main`. The `test` check must pass.
+3. The repository owner can push directly to `main`.
+4. Report a security problem in private. Read [SECURITY.md](.github/SECURITY.md).
 
 ## License
 
